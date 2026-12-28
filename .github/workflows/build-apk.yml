@@ -22,12 +22,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android 16 (API 36) SDK & Build Tools
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          SDK_MANAGER="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK_MANAGER" --licenses > /dev/null || true
+          "$SDK_MANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
@@ -42,7 +41,8 @@ jobs:
 
       - name: Verify Zero INTERNET Permission
         run: |
-          AAPT=$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt2 | sort -V | tail -n 1)
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          AAPT=$(find "$SDK_ROOT/build-tools" -name aapt2 | sort -V | tail -n 1)
           PERMS=$("$AAPT" dump permissions app/build/outputs/apk/debug/app-debug.apk)
           echo "$PERMS"
           if echo "$PERMS" | grep -q "android.permission.INTERNET"; then
