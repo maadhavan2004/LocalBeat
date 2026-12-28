@@ -261,32 +261,36 @@ class AudioScanner @Inject constructor(
                             continue
                         }
                         val size = child.length()
-                        if (size <= 0L) {
+                        if (size == 0L) {
                             skipped++
                             onProgress(results.size, skipped)
                             continue
                         }
                         val metadata = MetadataGuard.extract(context, child.uri)
-                        if (metadata == null) {
+                        if (metadata == null && size in 1L..1024L) {
+                            // Likely a tiny corrupt/renamed non-audio file; skip cleanly
                             skipped++
                             onProgress(results.size, skipped)
                             continue
                         }
-                        val cleanArtist = MovieCategorizerEngine.cleanArtistTag(metadata.artist)
-                            .takeIf { it != MovieCategorizerEngine.UNKNOWN_ARTIST }
+                        // Even if MediaMetadataRetriever rejects a SAF header on this ROM,
+                        // still import valid audio files using filename & parent folder metadata.
+                        val cleanArtist = metadata?.artist
+                            ?.let { MovieCategorizerEngine.cleanArtistTag(it) }
+                            ?.takeIf { it != MovieCategorizerEngine.UNKNOWN_ARTIST }
                         results.add(
                             ScannedAudioFile(
                                 contentUri = child.uri.toString(),
                                 fileName = fileName,
                                 parentFolderName = folderName,
-                                titleTag = metadata.title,
+                                titleTag = metadata?.title,
                                 artistTag = cleanArtist,
-                                albumTag = metadata.album,
-                                genreTag = metadata.genre,
-                                durationMs = metadata.durationMs,
-                                bitrateKbps = metadata.bitrateKbps,
+                                albumTag = metadata?.album,
+                                genreTag = metadata?.genre,
+                                durationMs = metadata?.durationMs ?: 0L,
+                                bitrateKbps = metadata?.bitrateKbps,
                                 format = format.uppercase(Locale.ROOT),
-                                fileSizeBytes = size,
+                                fileSizeBytes = size.coerceAtLeast(0L),
                                 dateAddedMs = child.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
                             )
                         )
