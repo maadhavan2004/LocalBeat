@@ -1,0 +1,95 @@
+package com.localbeat.app
+
+import com.localbeat.app.domain.categorizer.CategorizationInput
+import com.localbeat.app.domain.categorizer.MovieCategorizerEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MovieCategorizerEngineTest {
+
+    @Test
+    fun `extracts movie from parenthetical filename with watermark and bitrate`() {
+        val result = MovieCategorizerEngine.categorize(
+            CategorizationInput(fileName = "01 - Stay (Interstellar)_MassTamilan_320kbps.mp3")
+        )
+        assertEquals("Interstellar", result.movieName)
+        assertEquals("interstellar", result.normalizedMovieName)
+        assertTrue(result.displayTitle.contains("Stay", ignoreCase = true))
+    }
+
+    @Test
+    fun `prioritizes album tag over folder and filename`() {
+        val result = MovieCategorizerEngine.categorize(
+            CategorizationInput(
+                fileName = "Random_Song_PagalWorld_128kbps.mp3",
+                parentFolderName = "Downloads",
+                tagAlbum = "The Dark Knight",
+                tagTitle = "Why So Serious",
+                tagArtist = "Hans Zimmer"
+            )
+        )
+        assertEquals("The Dark Knight", result.movieName)
+        assertEquals("Why So Serious", result.displayTitle)
+        assertEquals("Hans Zimmer", result.displayArtist)
+        assertTrue(result.confidence >= 0.9f)
+    }
+
+    @Test
+    fun `uses non-generic parent folder when tags missing`() {
+        val result = MovieCategorizerEngine.categorize(
+            CategorizationInput(
+                fileName = "03_Time_320kbps.mp3",
+                parentFolderName = "Inception"
+            )
+        )
+        assertEquals("Inception", result.movieName)
+        assertEquals(0.80f, result.confidence, 0.01f)
+    }
+
+    @Test
+    fun `ignores generic download folders and assigns unknown movie for noisy file`() {
+        val result = MovieCategorizerEngine.categorize(
+            CategorizationInput(
+                fileName = "bgmusic_final.wav",
+                parentFolderName = "Downloads"
+            )
+        )
+        assertEquals(MovieCategorizerEngine.UNKNOWN_MOVIE, result.movieName)
+    }
+
+    @Test
+    fun `ignores whatsapp and telegram folders`() {
+        val r1 = MovieCategorizerEngine.categorize(
+            CategorizationInput(fileName = "AUD-20240101.mp3", parentFolderName = "WhatsApp Audio")
+        )
+        val r2 = MovieCategorizerEngine.categorize(
+            CategorizationInput(fileName = "audio_clip.mp3", parentFolderName = "Telegram")
+        )
+        assertEquals(MovieCategorizerEngine.UNKNOWN_MOVIE, r1.movieName)
+        assertEquals(MovieCategorizerEngine.UNKNOWN_MOVIE, r2.movieName)
+    }
+
+    @Test
+    fun `extracts bracketed movie name and strips site watermark`() {
+        val result = MovieCategorizerEngine.categorize(
+            CategorizationInput(fileName = "Hukum [Jailer] SongsPK 320kbps.mp3")
+        )
+        assertEquals("Jailer", result.movieName)
+    }
+
+    @Test
+    fun `normalizes movie names consistently for deduplication`() {
+        val a = MovieCategorizerEngine.normalizeMovieName("The Dark Knight!")
+        val b = MovieCategorizerEngine.normalizeMovieName("  the dark knight  ")
+        assertEquals(a, b)
+    }
+
+    @Test
+    fun `strips site watermarks from filename`() {
+        val cleaned = MovieCategorizerEngine.stripNoise("Track_MassTamilan_320kbps_(2024)")
+        assertTrue(!cleaned.contains("masstamilan", ignoreCase = true))
+        assertTrue(!cleaned.contains("320kbps", ignoreCase = true))
+        assertTrue(!cleaned.contains("2024"))
+    }
+}
