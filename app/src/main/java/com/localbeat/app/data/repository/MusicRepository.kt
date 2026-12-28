@@ -165,6 +165,13 @@ class MusicRepository @Inject constructor(
                 skippedCount = totalSkipped
             )
             throw cancel
+        } catch (error: Throwable) {
+            _scanProgress.value = ScanProgress(
+                status = ScanStatus.ERROR,
+                foundCount = totalFound,
+                skippedCount = totalSkipped,
+                errorMessage = error.localizedMessage ?: "Scan failed. Try Choose Folder instead."
+            )
         }
     }
 
@@ -198,6 +205,13 @@ class MusicRepository @Inject constructor(
                 skippedCount = totalSkipped
             )
             throw cancel
+        } catch (error: Throwable) {
+            _scanProgress.value = ScanProgress(
+                status = ScanStatus.ERROR,
+                foundCount = totalFound,
+                skippedCount = totalSkipped,
+                errorMessage = error.localizedMessage ?: "Could not scan selected folder."
+            )
         }
     }
 
@@ -211,85 +225,95 @@ class MusicRepository @Inject constructor(
         files: List<ScannedAudioFile>,
         autoCategorize: Boolean
     ) {
-        val movieCache = mutableMapOf<String, Long>()
+        val movieCache = mutableMapOf<String, Long?>()
         for (file in files) {
-            val existing = trackDao.getByContentUri(file.contentUri)
-            // Respect user-locked metadata across re-scans
-            if (existing != null && existing.isUserLocked) continue
+            try {
+                val existing = trackDao.getByContentUri(file.contentUri)
+                // Respect user-locked metadata across re-scans
+                if (existing != null && existing.isUserLocked) continue
 
-            val categorized = if (autoCategorize) {
-                MovieCategorizerEngine.categorize(
-                    CategorizationInput(
-                        fileName = file.fileName,
-                        parentFolderName = file.parentFolderName,
-                        tagTitle = file.titleTag,
-                        tagArtist = file.artistTag,
-                        tagAlbum = file.albumTag
+                val categorized = if (autoCategorize) {
+                    MovieCategorizerEngine.categorize(
+                        CategorizationInput(
+                            fileName = file.fileName,
+                            parentFolderName = file.parentFolderName,
+                            tagTitle = file.titleTag,
+                            tagArtist = file.artistTag,
+                            tagAlbum = file.albumTag
+                        )
                     )
-                )
-            } else {
-                MovieCategorizerEngine.categorize(
-                    CategorizationInput(
-                        fileName = file.fileName,
-                        parentFolderName = null,
-                        tagTitle = file.titleTag,
-                        tagArtist = file.artistTag,
-                        tagAlbum = null
+                } else {
+                    MovieCategorizerEngine.categorize(
+                        CategorizationInput(
+                            fileName = file.fileName,
+                            parentFolderName = null,
+                            tagTitle = file.titleTag,
+                            tagArtist = file.artistTag,
+                            tagAlbum = null
+                        )
                     )
-                )
-            }
+                }
 
-            val movieId = movieCache.getOrPut(categorized.normalizedMovieName) {
-                getOrCreateMovieId(categorized.movieName, categorized.normalizedMovieName)
-            }
+                val movieId = movieCache.getOrPut(categorized.normalizedMovieName) {
+                    getOrCreateMovieId(categorized.movieName, categorized.normalizedMovieName)
+                }
 
-            if (existing == null) {
-                trackDao.insertTrack(
-                    TrackEntity(
-                        contentUri = file.contentUri,
-                        title = categorized.displayTitle,
-                        artist = categorized.displayArtist,
-                        album = file.albumTag,
-                        movieId = movieId,
-                        genre = file.genreTag,
-                        durationMs = file.durationMs,
-                        bitrateKbps = file.bitrateKbps,
-                        format = file.format,
-                        fileSizeBytes = file.fileSizeBytes,
-                        dateAdded = file.dateAddedMs,
-                        detectionConfidence = categorized.confidence
+                if (existing == null) {
+                    trackDao.insertTrack(
+                        TrackEntity(
+                            contentUri = file.contentUri,
+                            title = categorized.displayTitle,
+                            artist = categorized.displayArtist,
+                            album = file.albumTag,
+                            movieId = movieId,
+                            genre = file.genreTag,
+                            durationMs = file.durationMs,
+                            bitrateKbps = file.bitrateKbps,
+                            format = file.format,
+                            fileSizeBytes = file.fileSizeBytes,
+                            dateAdded = file.dateAddedMs,
+                            detectionConfidence = categorized.confidence
+                        )
                     )
-                )
-            } else {
-                trackDao.updateTrack(
-                    existing.copy(
-                        title = categorized.displayTitle,
-                        artist = categorized.displayArtist,
-                        album = file.albumTag,
-                        movieId = movieId,
-                        genre = file.genreTag,
-                        durationMs = file.durationMs,
-                        bitrateKbps = file.bitrateKbps,
-                        format = file.format,
-                        fileSizeBytes = file.fileSizeBytes,
-                        detectionConfidence = categorized.confidence
+                } else {
+                    trackDao.updateTrack(
+                        existing.copy(
+                            title = categorized.displayTitle,
+                            artist = categorized.displayArtist,
+                            album = file.albumTag,
+                            movieId = movieId,
+                            genre = file.genreTag,
+                            durationMs = file.durationMs,
+                            bitrateKbps = file.bitrateKbps,
+                            format = file.format,
+                            fileSizeBytes = file.fileSizeBytes,
+                            detectionConfidence = categorized.confidence
+                        )
                     )
-                )
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                // Skip single bad row instead of aborting the whole scan or crashing the app
             }
         }
-        movieDao.refreshMovieCountsAndArtwork()
-        movieDao.deleteEmptyMovies()
+        try {
+            movieDao.refreshMovieCountsAndArtwork()
+            movieDao.deleteEmptyMovies()
+        } catch (_: Throwable) {
+            // Safe guard
+        }
     }
 
-    private suspend fun getOrCreateMovieId(displayName: String, normalizedName: String): Long {
-        movieDao.getByNormalizedName(normalizedName)?.let { return it.id }
-        val insertedId = movieDao.insertMovie(
-            MovieEntity(name = displayName, normalizedName = normalizedName)
-        )
-        return if (insertedId > 0L) {
-            insertedId
-        } else {
-            movieDao.getByNormalizedName(normalizedName)?.id ?: 0L
+    private suspend fun getOrCreateMovieId(displayName: String, normalizedName: String): Long? {
+        return try {
+            movieDao.getByNormalizedName(normalizedName)?.let { return it.id }
+            val insertedId = movieDao.insertMovie(
+                MovieEntity(name = displayName, normalizedName = normalizedName)
+            )
+            if (insertedId > 0L) insertedId else movieDao.getByNormalizedName(normalizedName)?.id
+        } catch (_: Throwable) {
+            null
         }
     }
 

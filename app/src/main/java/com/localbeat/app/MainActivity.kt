@@ -171,8 +171,10 @@ private fun LocalBeatApp(
                 // Provider may not support persistable grants; proceed with temporary access
             }
             viewModel.importSafFolder(uri)
-            navController.navigate(Routes.ADD_MUSIC) {
-                launchSingleTop = true
+            runCatching {
+                navController.navigate(Routes.ADD_MUSIC) {
+                    launchSingleTop = true
+                }
             }
         }
     }
@@ -184,9 +186,11 @@ private fun LocalBeatApp(
         viewModel.markPermissionRequested()
         if (granted) {
             viewModel.startFullScan(includeMediaStore = true)
-            navController.navigate(Routes.ADD_MUSIC) {
-                popUpTo(Routes.PERMISSION) { inclusive = true }
-                launchSingleTop = true
+            runCatching {
+                navController.navigate(Routes.ADD_MUSIC) {
+                    popUpTo(Routes.PERMISSION) { inclusive = true }
+                    launchSingleTop = true
+                }
             }
         }
     }

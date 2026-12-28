@@ -164,6 +164,15 @@ fun AddMusicScreen(
                         color = AccentWhite
                     )
                 }
+                if (scanProgress.status == ScanStatus.ERROR && !scanProgress.errorMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = scanProgress.errorMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
                 if (scanProgress.skippedCount > 0) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(

@@ -2,6 +2,7 @@ package com.localbeat.app.data.local.scanner
 
 import android.content.ContentUris
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -10,6 +11,7 @@ import com.localbeat.app.core.security.MetadataGuard
 import com.localbeat.app.core.security.SafePathValidator
 import com.localbeat.app.domain.categorizer.MovieCategorizerEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -55,136 +57,162 @@ class AudioScanner @Inject constructor(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         }
 
-        val projectionList = mutableListOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.DISPLAY_NAME,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ALBUM_ARTIST,
-            MediaStore.Audio.Media.COMPOSER,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.SIZE,
-            MediaStore.Audio.Media.DATE_ADDED,
-            MediaStore.Audio.Media.DATA,
-            MediaStore.Audio.Media.MIME_TYPE
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            projectionList.add(MediaStore.Audio.Media.RELATIVE_PATH)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            projectionList.add(MediaStore.Audio.Media.GENRE)
-            projectionList.add(MediaStore.Audio.Media.BITRATE)
-        }
+        val extendedProjection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_ADDED)
+            add(MediaStore.Audio.Media.DATA)
+            add(MediaStore.Audio.Media.MIME_TYPE)
+            add(MediaStore.Audio.Media.COMPOSER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(MediaStore.Audio.Media.ALBUM_ARTIST)
+                add(MediaStore.Audio.Media.GENRE)
+                add(MediaStore.Audio.Media.BITRATE)
+            }
+        }.toTypedArray()
 
-        // Catch downloaded FLAC/M4A/WAV files even when OEM ROMs leave IS_MUSIC = 0,
-        // while excluding ringtones, alarms, notifications, and tiny < 5s UI clips.
-        val selection = "(" +
+        // Minimal universally-supported projection used if OEM MediaStore rejects extended columns
+        val fallbackProjection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_ADDED)
+            add(MediaStore.Audio.Media.MIME_TYPE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+
+        val extendedSelection = "(" +
             "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR " +
             "(${MediaStore.Audio.Media.IS_RINGTONE} = 0 AND " +
             "${MediaStore.Audio.Media.IS_ALARM} = 0 AND " +
             "${MediaStore.Audio.Media.IS_NOTIFICATION} = 0 AND " +
             "${MediaStore.Audio.Media.DURATION} >= 5000)" +
             ")"
+        val fallbackSelection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
 
-        try {
-            context.contentResolver.query(
-                collection,
-                projectionList.toTypedArray(),
-                selection,
-                null,
-                sortOrder
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val nameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
-                val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
-                val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
-                val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
-                val albumArtistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
-                val composerCol = cursor.getColumnIndex(MediaStore.Audio.Media.COMPOSER)
-                val durationCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
-                val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
-                val dateAddedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
-                val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
-                val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
-                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
-                } else -1
-                val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
-                } else -1
-                val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
-                } else -1
-
-                while (cursor.moveToNext()) {
-                    currentCoroutineContext().ensureActive()
-                    try {
-                        val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
-                        val duration = if (durationCol >= 0) cursor.getLong(durationCol) else 0L
-                        if (size <= 0L) {
-                            skipped++
-                            onProgress(results.size, skipped)
-                            continue
-                        }
-
-                        val id = cursor.getLong(idCol)
-                        val contentUri = ContentUris.withAppendedId(collection, id)
-                        val fileName = SafePathValidator.sanitizeDisplayText(
-                            if (nameCol >= 0) cursor.getString(nameCol) else null
-                        )
-                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
-                        val ext = detectFormat(fileName, mime)
-                        if (ext.lowercase(Locale.ROOT) !in supportedExtensions) {
-                            skipped++
-                            onProgress(results.size, skipped)
-                            continue
-                        }
-
-                        val relPath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
-                        val dataPath = if (dataCol >= 0) cursor.getString(dataCol) else null
-                        val parentFolder = extractParentFolder(relPath, dataPath)
-
-                        val rawArtist = if (artistCol >= 0) cursor.getString(artistCol) else null
-                        val rawAlbumArtist = if (albumArtistCol >= 0) cursor.getString(albumArtistCol) else null
-                        val rawComposer = if (composerCol >= 0) cursor.getString(composerCol) else null
-                        val bestArtist = listOfNotNull(rawArtist, rawAlbumArtist, rawComposer)
-                            .map { MovieCategorizerEngine.cleanArtistTag(it) }
-                            .firstOrNull { it != MovieCategorizerEngine.UNKNOWN_ARTIST }
-
-                        val rawAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
-                        val cleanAlbum = rawAlbum?.takeIf { !it.equals("<unknown>", ignoreCase = true) }
-                        val dateSec = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol) else 0L
-                        val bitrateBps = if (bitrateCol >= 0 && !cursor.isNull(bitrateCol)) cursor.getLong(bitrateCol) else null
-
-                        results.add(
-                            ScannedAudioFile(
-                                contentUri = contentUri.toString(),
-                                fileName = fileName.ifBlank { "track_$id.$ext" },
-                                parentFolderName = parentFolder,
-                                titleTag = if (titleCol >= 0) SafePathValidator.sanitizeDisplayText(cursor.getString(titleCol)).ifBlank { null } else null,
-                                artistTag = bestArtist,
-                                albumTag = SafePathValidator.sanitizeDisplayText(cleanAlbum).ifBlank { null },
-                                genreTag = if (genreCol >= 0) SafePathValidator.sanitizeDisplayText(cursor.getString(genreCol)).ifBlank { null } else null,
-                                durationMs = duration.coerceAtLeast(0L),
-                                bitrateKbps = bitrateBps?.let { (it / 1000L).toInt().takeIf { v -> v in 8..10000 } },
-                                format = ext.uppercase(Locale.ROOT),
-                                fileSizeBytes = size,
-                                dateAddedMs = if (dateSec > 0L) dateSec * 1000L else System.currentTimeMillis()
-                            )
-                        )
-                        if (results.size % 10 == 0) {
-                            onProgress(results.size, skipped)
-                        }
-                    } catch (_: Throwable) {
-                        skipped++
-                        onProgress(results.size, skipped)
-                    }
+        val cursor: Cursor? = try {
+            context.contentResolver.query(collection, extendedProjection, extendedSelection, null, sortOrder)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Throwable) {
+            // OEM MediaStore rejected an extended column or selection; retry with safe minimal query
+            try {
+                context.contentResolver.query(collection, fallbackProjection, fallbackSelection, null, sortOrder)
+            } catch (_: Throwable) {
+                try {
+                    context.contentResolver.query(collection, fallbackProjection, null, null, null)
+                } catch (_: Throwable) {
+                    null
                 }
             }
-        } catch (_: SecurityException) {
-            // Broad media permission not granted; caller may still scan SAF folders
+        }
+
+        cursor?.use { c ->
+            val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+            if (idCol < 0) return ScanBatchResult(emptyList(), 0)
+            val nameCol = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+            val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
+            val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+            val albumCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+            val composerCol = c.getColumnIndex(MediaStore.Audio.Media.COMPOSER)
+            val durationCol = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
+            val sizeCol = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
+            val dateAddedCol = c.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+            val dataCol = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+            val mimeCol = c.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+            val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+            } else -1
+            val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                c.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
+            } else -1
+            val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                c.getColumnIndex(MediaStore.Audio.Media.GENRE)
+            } else -1
+            val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                c.getColumnIndex(MediaStore.Audio.Media.BITRATE)
+            } else -1
+
+            while (c.moveToNext()) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    val size = if (sizeCol >= 0 && !c.isNull(sizeCol)) c.getLong(sizeCol) else 0L
+                    val duration = if (durationCol >= 0 && !c.isNull(durationCol)) c.getLong(durationCol) else 0L
+                    if (size <= 0L) {
+                        skipped++
+                        onProgress(results.size, skipped)
+                        continue
+                    }
+
+                    val id = c.getLong(idCol)
+                    val contentUri = ContentUris.withAppendedId(collection, id)
+                    val fileName = SafePathValidator.sanitizeDisplayText(c.safeString(nameCol))
+                    val mime = c.safeString(mimeCol)
+                    val ext = detectFormat(fileName, mime)
+                    if (ext.lowercase(Locale.ROOT) !in supportedExtensions) {
+                        skipped++
+                        onProgress(results.size, skipped)
+                        continue
+                    }
+
+                    val relPath = c.safeString(relPathCol)
+                    val dataPath = c.safeString(dataCol)
+                    val parentFolder = extractParentFolder(relPath, dataPath)
+
+                    val bestArtist = listOfNotNull(
+                        c.safeString(artistCol),
+                        c.safeString(albumArtistCol),
+                        c.safeString(composerCol)
+                    )
+                        .map { MovieCategorizerEngine.cleanArtistTag(it) }
+                        .firstOrNull { it != MovieCategorizerEngine.UNKNOWN_ARTIST }
+
+                    val rawAlbum = c.safeString(albumCol)
+                    val cleanAlbum = rawAlbum?.takeIf { !it.equals("<unknown>", ignoreCase = true) }
+                    val dateSec = if (dateAddedCol >= 0 && !c.isNull(dateAddedCol)) c.getLong(dateAddedCol) else 0L
+                    val bitrateBps = if (bitrateCol >= 0 && !c.isNull(bitrateCol)) c.getLong(bitrateCol) else null
+
+                    results.add(
+                        ScannedAudioFile(
+                            contentUri = contentUri.toString(),
+                            fileName = fileName.ifBlank { "track_$id.$ext" },
+                            parentFolderName = parentFolder,
+                            titleTag = SafePathValidator.sanitizeDisplayText(c.safeString(titleCol)).ifBlank { null },
+                            artistTag = bestArtist,
+                            albumTag = SafePathValidator.sanitizeDisplayText(cleanAlbum).ifBlank { null },
+                            genreTag = SafePathValidator.sanitizeDisplayText(c.safeString(genreCol)).ifBlank { null },
+                            durationMs = duration.coerceAtLeast(0L),
+                            bitrateKbps = bitrateBps?.let { (it / 1000L).toInt().takeIf { v -> v in 8..10000 } },
+                            format = ext.uppercase(Locale.ROOT),
+                            fileSizeBytes = size,
+                            dateAddedMs = if (dateSec > 0L) dateSec * 1000L else System.currentTimeMillis()
+                        )
+                    )
+                    if (results.size % 10 == 0) {
+                        onProgress(results.size, skipped)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Throwable) {
+                    skipped++
+                    onProgress(results.size, skipped)
+                }
+            }
         }
 
         onProgress(results.size, skipped)
@@ -219,54 +247,70 @@ class AudioScanner @Inject constructor(
 
             for (child in children) {
                 currentCoroutineContext().ensureActive()
-                if (child.isDirectory) {
-                    stack.addLast(child to child.name)
-                } else if (child.isFile) {
-                    val fileName = SafePathValidator.sanitizeDisplayText(child.name)
-                    if (!SafePathValidator.isSafeFileName(fileName)) {
-                        skipped++
-                        continue
-                    }
-                    val format = detectFormat(fileName, child.type)
-                    if (format.lowercase(Locale.ROOT) !in supportedExtensions) {
-                        continue
-                    }
-                    val size = child.length()
-                    if (size <= 0L) {
-                        skipped++
-                        onProgress(results.size, skipped)
-                        continue
-                    }
-                    val metadata = MetadataGuard.extract(context, child.uri)
-                    if (metadata == null) {
-                        skipped++
-                        onProgress(results.size, skipped)
-                        continue
-                    }
-                    val cleanArtist = MovieCategorizerEngine.cleanArtistTag(metadata.artist)
-                        .takeIf { it != MovieCategorizerEngine.UNKNOWN_ARTIST }
-                    results.add(
-                        ScannedAudioFile(
-                            contentUri = child.uri.toString(),
-                            fileName = fileName,
-                            parentFolderName = folderName,
-                            titleTag = metadata.title,
-                            artistTag = cleanArtist,
-                            albumTag = metadata.album,
-                            genreTag = metadata.genre,
-                            durationMs = metadata.durationMs,
-                            bitrateKbps = metadata.bitrateKbps,
-                            format = format.uppercase(Locale.ROOT),
-                            fileSizeBytes = size,
-                            dateAddedMs = child.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
+                try {
+                    if (child.isDirectory) {
+                        stack.addLast(child to child.name)
+                    } else if (child.isFile) {
+                        val fileName = SafePathValidator.sanitizeDisplayText(child.name)
+                        if (!SafePathValidator.isSafeFileName(fileName)) {
+                            skipped++
+                            continue
+                        }
+                        val format = detectFormat(fileName, child.type)
+                        if (format.lowercase(Locale.ROOT) !in supportedExtensions) {
+                            continue
+                        }
+                        val size = child.length()
+                        if (size <= 0L) {
+                            skipped++
+                            onProgress(results.size, skipped)
+                            continue
+                        }
+                        val metadata = MetadataGuard.extract(context, child.uri)
+                        if (metadata == null) {
+                            skipped++
+                            onProgress(results.size, skipped)
+                            continue
+                        }
+                        val cleanArtist = MovieCategorizerEngine.cleanArtistTag(metadata.artist)
+                            .takeIf { it != MovieCategorizerEngine.UNKNOWN_ARTIST }
+                        results.add(
+                            ScannedAudioFile(
+                                contentUri = child.uri.toString(),
+                                fileName = fileName,
+                                parentFolderName = folderName,
+                                titleTag = metadata.title,
+                                artistTag = cleanArtist,
+                                albumTag = metadata.album,
+                                genreTag = metadata.genre,
+                                durationMs = metadata.durationMs,
+                                bitrateKbps = metadata.bitrateKbps,
+                                format = format.uppercase(Locale.ROOT),
+                                fileSizeBytes = size,
+                                dateAddedMs = child.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
+                            )
                         )
-                    )
+                        onProgress(results.size, skipped)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Throwable) {
+                    skipped++
                     onProgress(results.size, skipped)
                 }
             }
         }
 
         return ScanBatchResult(files = results, skippedCount = skipped)
+    }
+
+    private fun Cursor.safeString(columnIndex: Int): String? {
+        if (columnIndex < 0) return null
+        return try {
+            if (isNull(columnIndex)) null else getString(columnIndex)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun extractParentFolder(relativePath: String?, dataPath: String?): String? {

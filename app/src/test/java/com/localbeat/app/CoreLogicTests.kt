@@ -6,6 +6,8 @@ import com.localbeat.app.core.designsystem.LocalBeatTypography
 import com.localbeat.app.core.security.SafePathValidator
 import com.localbeat.app.data.local.db.LocalBeatDatabase
 import com.localbeat.app.domain.lyrics.LrcParser
+import com.localbeat.app.domain.model.ScanProgress
+import com.localbeat.app.domain.model.ScanStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -80,5 +82,12 @@ class CoreLogicTests {
         styles.forEach { style ->
             assertEquals(Color.Unspecified, style.color)
         }
+    }
+
+    @Test
+    fun `scan progress supports safe error state`() {
+        val err = ScanProgress(status = ScanStatus.ERROR, foundCount = 5, skippedCount = 1, errorMessage = "Query failed")
+        assertEquals(ScanStatus.ERROR, err.status)
+        assertEquals("Query failed", err.errorMessage)
     }
 }

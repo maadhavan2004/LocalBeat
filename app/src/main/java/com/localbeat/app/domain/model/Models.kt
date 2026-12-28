@@ -71,12 +71,13 @@ data class StorageStats(
 
 enum class RepeatMode { OFF, ALL, ONE }
 
-enum class ScanStatus { IDLE, SCANNING, COMPLETED, CANCELLED }
+enum class ScanStatus { IDLE, SCANNING, COMPLETED, CANCELLED, ERROR }
 
 data class ScanProgress(
     val status: ScanStatus = ScanStatus.IDLE,
     val foundCount: Int = 0,
-    val skippedCount: Int = 0
+    val skippedCount: Int = 0,
+    val errorMessage: String? = null
 )
 
 data class ListeningStats(

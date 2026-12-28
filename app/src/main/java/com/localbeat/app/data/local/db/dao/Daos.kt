@@ -164,7 +164,7 @@ interface TrackDao {
         WHERE id = :trackId
         """
     )
-    suspend fun overrideTrackMetadata(trackId: Long, title: String, artist: String, movieId: Long)
+    suspend fun overrideTrackMetadata(trackId: Long, title: String, artist: String, movieId: Long?)
 }
 
 @Dao
