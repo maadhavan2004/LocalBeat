@@ -341,7 +341,7 @@ class MusicRepository @Inject constructor(
         val matchedMovies = movieDao.searchMovies(clean).map { it.toDomain() }
         val matchedPlaylists = playlistDao.searchPlaylists(clean).map { it.toDomain() }
         val matchedArtists = matchedTracks
-            .map { it.artist }
+            .flatMap { MovieCategorizerEngine.splitArtists(it.artist) }
             .filter { it.contains(clean, ignoreCase = true) }
             .distinct()
             .take(20)

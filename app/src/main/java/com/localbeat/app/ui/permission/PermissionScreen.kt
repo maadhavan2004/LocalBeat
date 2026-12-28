@@ -1,5 +1,6 @@
 package com.localbeat.app.ui.permission
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.localbeat.app.R
 import com.localbeat.app.core.designsystem.AccentWhite
 import com.localbeat.app.core.designsystem.BatWithLockBadge
+import com.localbeat.app.core.designsystem.HairlineBorder
 import com.localbeat.app.core.designsystem.OnAccentBlack
 import com.localbeat.app.core.designsystem.PureBlack
 import com.localbeat.app.core.designsystem.TextPrimary
@@ -108,12 +110,14 @@ fun PermissionScreen(
                     text = stringResource(
                         if (isPermanentlyDenied) R.string.action_open_settings else R.string.action_grant_permission
                     ),
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    color = OnAccentBlack
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(
                 onClick = onChooseFolder,
+                border = BorderStroke(1.dp, HairlineBorder),
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier
                     .fillMaxWidth()

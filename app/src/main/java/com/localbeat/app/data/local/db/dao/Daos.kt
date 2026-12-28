@@ -170,7 +170,14 @@ interface TrackDao {
 @Dao
 interface MovieDao {
 
-    @Query("SELECT * FROM movies ORDER BY track_count DESC, name COLLATE NOCASE ASC")
+    @Query(
+        """
+        SELECT * FROM movies
+        ORDER BY CASE WHEN normalized_name = 'unknown movie' THEN 1 ELSE 0 END ASC,
+                 track_count DESC,
+                 name COLLATE NOCASE ASC
+        """
+    )
     fun observeAllMovies(): Flow<List<MovieEntity>>
 
     @Query("SELECT * FROM movies WHERE id = :movieId LIMIT 1")

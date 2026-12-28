@@ -179,9 +179,9 @@ fun PlaylistDetailScreen(
                             .weight(1f)
                             .height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = OnAccentBlack)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Play All")
+                        Text("Play All", color = OnAccentBlack)
                     }
                     OutlinedButton(
                         onClick = { if (tracks.isNotEmpty()) onPlayTracks(tracks.shuffled(), 0) },

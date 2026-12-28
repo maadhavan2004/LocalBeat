@@ -170,6 +170,7 @@ fun HomeScreen(
                         Text(
                             text = stringResource(R.string.action_scan_storage),
                             style = MaterialTheme.typography.labelLarge,
+                            color = OnAccentBlack,
                             modifier = Modifier.padding(horizontal = 12.dp)
                         )
                     }

@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import com.localbeat.app.core.security.MetadataGuard
 import com.localbeat.app.core.security.SafePathValidator
+import com.localbeat.app.domain.categorizer.MovieCategorizerEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -60,6 +61,8 @@ class AudioScanner @Inject constructor(
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ARTIST,
+            MediaStore.Audio.Media.COMPOSER,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_ADDED,
@@ -74,7 +77,15 @@ class AudioScanner @Inject constructor(
             projectionList.add(MediaStore.Audio.Media.BITRATE)
         }
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        // Catch downloaded FLAC/M4A/WAV files even when OEM ROMs leave IS_MUSIC = 0,
+        // while excluding ringtones, alarms, notifications, and tiny < 5s UI clips.
+        val selection = "(" +
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR " +
+            "(${MediaStore.Audio.Media.IS_RINGTONE} = 0 AND " +
+            "${MediaStore.Audio.Media.IS_ALARM} = 0 AND " +
+            "${MediaStore.Audio.Media.IS_NOTIFICATION} = 0 AND " +
+            "${MediaStore.Audio.Media.DURATION} >= 5000)" +
+            ")"
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
 
         try {
@@ -90,6 +101,8 @@ class AudioScanner @Inject constructor(
                 val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
                 val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
                 val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val albumArtistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
+                val composerCol = cursor.getColumnIndex(MediaStore.Audio.Media.COMPOSER)
                 val durationCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
                 val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
                 val dateAddedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
@@ -134,7 +147,12 @@ class AudioScanner @Inject constructor(
                         val parentFolder = extractParentFolder(relPath, dataPath)
 
                         val rawArtist = if (artistCol >= 0) cursor.getString(artistCol) else null
-                        val cleanArtist = rawArtist?.takeIf { !it.equals("<unknown>", ignoreCase = true) }
+                        val rawAlbumArtist = if (albumArtistCol >= 0) cursor.getString(albumArtistCol) else null
+                        val rawComposer = if (composerCol >= 0) cursor.getString(composerCol) else null
+                        val bestArtist = listOfNotNull(rawArtist, rawAlbumArtist, rawComposer)
+                            .map { MovieCategorizerEngine.cleanArtistTag(it) }
+                            .firstOrNull { it != MovieCategorizerEngine.UNKNOWN_ARTIST }
+
                         val rawAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
                         val cleanAlbum = rawAlbum?.takeIf { !it.equals("<unknown>", ignoreCase = true) }
                         val dateSec = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol) else 0L
@@ -146,7 +164,7 @@ class AudioScanner @Inject constructor(
                                 fileName = fileName.ifBlank { "track_$id.$ext" },
                                 parentFolderName = parentFolder,
                                 titleTag = if (titleCol >= 0) SafePathValidator.sanitizeDisplayText(cursor.getString(titleCol)).ifBlank { null } else null,
-                                artistTag = SafePathValidator.sanitizeDisplayText(cleanArtist).ifBlank { null },
+                                artistTag = bestArtist,
                                 albumTag = SafePathValidator.sanitizeDisplayText(cleanAlbum).ifBlank { null },
                                 genreTag = if (genreCol >= 0) SafePathValidator.sanitizeDisplayText(cursor.getString(genreCol)).ifBlank { null } else null,
                                 durationMs = duration.coerceAtLeast(0L),
@@ -225,13 +243,15 @@ class AudioScanner @Inject constructor(
                         onProgress(results.size, skipped)
                         continue
                     }
+                    val cleanArtist = MovieCategorizerEngine.cleanArtistTag(metadata.artist)
+                        .takeIf { it != MovieCategorizerEngine.UNKNOWN_ARTIST }
                     results.add(
                         ScannedAudioFile(
                             contentUri = child.uri.toString(),
                             fileName = fileName,
                             parentFolderName = folderName,
                             titleTag = metadata.title,
-                            artistTag = metadata.artist,
+                            artistTag = cleanArtist,
                             albumTag = metadata.album,
                             genreTag = metadata.genre,
                             durationMs = metadata.durationMs,

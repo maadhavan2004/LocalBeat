@@ -1,6 +1,8 @@
 package com.localbeat.app
 
+import androidx.compose.ui.graphics.Color
 import com.localbeat.app.core.common.StorageStatsHelper
+import com.localbeat.app.core.designsystem.LocalBeatTypography
 import com.localbeat.app.core.security.SafePathValidator
 import com.localbeat.app.data.local.db.LocalBeatDatabase
 import com.localbeat.app.domain.lyrics.LrcParser
@@ -60,5 +62,23 @@ class CoreLogicTests {
         assertEquals("First line", parsed[0].text)
         assertEquals(12_500L, parsed[1].timestampMs)
         assertEquals(62_100L, parsed[2].timestampMs)
+    }
+
+    @Test
+    fun `typography never hardcodes text color so buttons stay readable`() {
+        val styles = listOf(
+            LocalBeatTypography.displaySmall,
+            LocalBeatTypography.headlineMedium,
+            LocalBeatTypography.titleLarge,
+            LocalBeatTypography.titleMedium,
+            LocalBeatTypography.bodyLarge,
+            LocalBeatTypography.bodyMedium,
+            LocalBeatTypography.labelLarge,
+            LocalBeatTypography.labelMedium,
+            LocalBeatTypography.labelSmall
+        )
+        styles.forEach { style ->
+            assertEquals(Color.Unspecified, style.color)
+        }
     }
 }

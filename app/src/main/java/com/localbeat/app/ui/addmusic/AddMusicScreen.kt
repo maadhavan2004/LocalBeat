@@ -1,5 +1,6 @@
 package com.localbeat.app.ui.addmusic
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.localbeat.app.R
@@ -83,7 +85,6 @@ fun AddMusicScreen(
             verticalArrangement = Arrangement.Center
         ) {
             if (scanProgress.status == ScanStatus.SCANNING) {
-                // Clean circular progress ring — no bat skyline
                 CircularProgressIndicator(
                     modifier = Modifier.size(72.dp),
                     color = AccentWhite,
@@ -113,12 +114,17 @@ fun AddMusicScreen(
                 Spacer(modifier = Modifier.height(32.dp))
                 OutlinedButton(
                     onClick = onCancelScan,
+                    border = BorderStroke(1.dp, HairlineBorder),
                     shape = RoundedCornerShape(28.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                 ) {
-                    Text(stringResource(R.string.action_cancel), color = TextPrimary)
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary
+                    )
                 }
             } else {
                 val showEmptyResult = scanProgress.status == ScanStatus.COMPLETED && scanProgress.foundCount == 0
@@ -178,18 +184,23 @@ fun AddMusicScreen(
                         .fillMaxWidth()
                         .height(52.dp)
                 ) {
-                    Text(stringResource(R.string.action_scan_storage), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = stringResource(R.string.action_scan_storage),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = OnAccentBlack
+                    )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onChooseFolder,
+                    border = BorderStroke(1.dp, HairlineBorder),
                     shape = RoundedCornerShape(28.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                 ) {
                     Text(
-                        stringResource(R.string.action_choose_folder),
+                        text = stringResource(R.string.action_choose_folder),
                         style = MaterialTheme.typography.labelLarge,
                         color = TextPrimary
                     )

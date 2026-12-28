@@ -92,4 +92,78 @@ class MovieCategorizerEngineTest {
         assertTrue(!cleaned.contains("320kbps", ignoreCase = true))
         assertTrue(!cleaned.contains("2024"))
     }
+
+    @Test
+    fun `strips modern dev and vip site domains without leaving fake movie name dev`() {
+        val result = MovieCategorizerEngine.categorize(
+            CategorizationInput(
+                fileName = "Kaavaalaa-MassTamilan.dev.mp3",
+                parentFolderName = "Download",
+                tagAlbum = "MassTamilan.dev",
+                tagArtist = "Anirudh Ravichander - MassTamilan.dev"
+            )
+        )
+        assertEquals(MovieCategorizerEngine.UNKNOWN_MOVIE, result.movieName)
+        assertEquals("Anirudh Ravichander", result.displayArtist)
+    }
+
+    @Test
+    fun `extracts movie from From pattern in title or filename`() {
+        val r1 = MovieCategorizerEngine.categorize(
+            CategorizationInput(
+                fileName = "01. Hukum - Thalaivar Alappara (From \"Jailer\") - MassTamilan.dev.mp3",
+                parentFolderName = "Download"
+            )
+        )
+        assertEquals("Jailer", r1.movieName)
+
+        val r2 = MovieCategorizerEngine.categorize(
+            CategorizationInput(
+                fileName = "Naa Ready (From Leo) 320kbps.mp3",
+                parentFolderName = "Downloads",
+                tagAlbum = "Naa Ready (From Leo)"
+            )
+        )
+        assertEquals("Leo", r2.movieName)
+    }
+
+    @Test
+    fun `merges OST and language suffix variants into same normalized movie`() {
+        val r1 = MovieCategorizerEngine.categorize(
+            CategorizationInput(fileName = "song1.mp3", tagAlbum = "Leo (Original Motion Picture Soundtrack)")
+        )
+        val r2 = MovieCategorizerEngine.categorize(
+            CategorizationInput(fileName = "song2.mp3", tagAlbum = "Leo - Tamil (2023)")
+        )
+        assertEquals("Leo", r1.movieName)
+        assertEquals("Leo", r2.movieName)
+        assertEquals(r1.normalizedMovieName, r2.normalizedMovieName)
+    }
+
+    @Test
+    fun `ignores title-echo album tags and infers movie from folder or dash split`() {
+        val result = MovieCategorizerEngine.categorize(
+            CategorizationInput(
+                fileName = "Aradhya - Kushi.mp3",
+                parentFolderName = "Download",
+                tagTitle = "Aradhya",
+                tagAlbum = "Aradhya"
+            )
+        )
+        assertEquals("Kushi", result.movieName)
+    }
+
+    @Test
+    fun `splits multi-artist strings cleanly`() {
+        val artists = MovieCategorizerEngine.splitArtists("Anirudh Ravichander, Arijit Singh / Jonita Gandhi")
+        assertEquals(listOf("Anirudh Ravichander", "Arijit Singh", "Jonita Gandhi"), artists)
+    }
+
+    @Test
+    fun `ignores generic language and oem download folders`() {
+        val r = MovieCategorizerEngine.categorize(
+            CategorizationInput(fileName = "clip.mp3", parentFolderName = "Tamil")
+        )
+        assertEquals(MovieCategorizerEngine.UNKNOWN_MOVIE, r.movieName)
+    }
 }
